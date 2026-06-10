@@ -1,5 +1,4 @@
 import Enemy from './Enemy.js';
-import Phaser from 'phaser';
 
 /**
  * Enemy with a shield that grants temporary invulnerability.

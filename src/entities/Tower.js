@@ -1,4 +1,9 @@
 import Phaser from 'phaser';
+import { selectTargetsByProgress } from '../utils/targeting.js';
+import {
+  applyStatModifiers,
+  cloneBaseStats,
+} from '../utils/statModifiers.js';
 
 export default class Tower extends Phaser.GameObjects.Container {
   constructor(scene, x, y, type, data) {
@@ -10,10 +15,9 @@ export default class Tower extends Phaser.GameObjects.Container {
 
     // Store tower data
     this.type = type;
-    this.towerData = data;
-
-    // Log the type and value of this.towerData for debugging
-    console.log('[Tower] Constructed. this.towerData:', this.towerData, 'typeof:', typeof this.towerData);
+    this.baseTowerData = cloneBaseStats(data);
+    this.statModifiers = new Map();
+    this.towerData = this.calculateEffectiveStats();
 
     // Tower state
     this.level = 1;
@@ -45,8 +49,6 @@ export default class Tower extends Phaser.GameObjects.Container {
    * Clean up all child objects and emitters when destroying the tower
    */
   destroy(fromScene) {
-    // Log the type and value of this.towerData for debugging
-    console.log('[Tower.destroy] this.towerData:', this.towerData, 'typeof:', typeof this.towerData);
     if (this.sprite && this.sprite.destroy) this.sprite.destroy();
     if (this.rangeIndicator && this.rangeIndicator.destroy)
       this.rangeIndicator.destroy();
@@ -55,6 +57,33 @@ export default class Tower extends Phaser.GameObjects.Container {
     if (this.upgradeEffect && this.upgradeEffect.destroy)
       this.upgradeEffect.destroy();
     super.destroy(fromScene);
+  }
+
+  calculateEffectiveStats() {
+    return applyStatModifiers(this.baseTowerData, this.statModifiers.values());
+  }
+
+  refreshEffectiveStats() {
+    this.towerData = this.calculateEffectiveStats();
+    if (this.rangeIndicator) {
+      this.rangeIndicator.setRadius(this.towerData.range);
+    }
+    return this.towerData;
+  }
+
+  getEffectiveStats() {
+    return this.towerData;
+  }
+
+  addStatModifier(modifier) {
+    if (!modifier || modifier.id === undefined || modifier.id === null) return;
+    this.statModifiers.set(modifier.id, modifier);
+    this.refreshEffectiveStats();
+  }
+
+  removeStatModifier(modifierId) {
+    if (!this.statModifiers.delete(modifierId)) return;
+    this.refreshEffectiveStats();
   }
 
   /**
@@ -106,6 +135,10 @@ export default class Tower extends Phaser.GameObjects.Container {
       return false;
     }
 
+    if (target.data?.flying && !this.canTargetFlying()) {
+      return false;
+    }
+
     // Check if target is in range
     const distance = Phaser.Math.Distance.Between(
       this.x,
@@ -122,35 +155,14 @@ export default class Tower extends Phaser.GameObjects.Container {
    * @param {Array} enemies - Array of enemy objects
    */
   findTarget(enemies) {
-    // Reset current target
-    this.target = null;
+    const [target = null] = selectTargetsByProgress(enemies, {
+      origin: this,
+      range: this.towerData.range,
+      count: 1,
+      canTargetFlying: this.canTargetFlying(),
+    });
 
-    // Find closest enemy in range
-    let closestDistance = Infinity;
-
-    for (const enemy of enemies) {
-      // Skip dead enemies
-      if (enemy.isDead()) continue;
-
-      // Skip flying enemies if tower can't target them
-      if (enemy.data.flying && !this.canTargetFlying()) {
-        continue;
-      }
-
-      // Calculate distance
-      const distance = Phaser.Math.Distance.Between(
-        this.x,
-        this.y,
-        enemy.x,
-        enemy.y
-      );
-
-      // Check if in range and closer than current closest
-      if (distance <= this.towerData.range && distance < closestDistance) {
-        this.target = enemy;
-        closestDistance = distance;
-      }
-    }
+    this.target = target;
   }
 
   /**
@@ -247,8 +259,8 @@ export default class Tower extends Phaser.GameObjects.Container {
    */
   calculateUpgradeCost() {
     // Allow per-tower scaling, fallback to default
-    const baseCost = this.towerData.cost;
-    const upgradeScaling = this.towerData.upgradeCostScaling || 0.6; // default 60% of base per level
+    const baseCost = this.baseTowerData.cost;
+    const upgradeScaling = this.baseTowerData.upgradeCostScaling || 0.6; // default 60% of base per level
     return Math.floor(baseCost * upgradeScaling * this.level);
   }
 
@@ -257,16 +269,19 @@ export default class Tower extends Phaser.GameObjects.Container {
    */
   applyUpgradeEffects() {
     // Allow per-tower scaling, fallback to defaults
-    const damageScale = this.towerData.upgradeDamageScale || 1.4;
-    const rangeScale = this.towerData.upgradeRangeScale || 1.15;
-    const fireRateScale = this.towerData.upgradeFireRateScale || 0.85;
+    const damageScale = this.baseTowerData.upgradeDamageScale || 1.4;
+    const rangeScale = this.baseTowerData.upgradeRangeScale || 1.15;
+    const fireRateScale = this.baseTowerData.upgradeFireRateScale || 0.85;
 
-    this.towerData.damage = Math.round(this.towerData.damage * damageScale);
-    this.towerData.range = Math.round(this.towerData.range * rangeScale);
-    this.towerData.fireRate = Math.round(this.towerData.fireRate * fireRateScale);
+    this.baseTowerData.damage = Math.round(
+      this.baseTowerData.damage * damageScale
+    );
+    this.baseTowerData.range = Math.round(this.baseTowerData.range * rangeScale);
+    this.baseTowerData.fireRate = Math.round(
+      this.baseTowerData.fireRate * fireRateScale
+    );
 
-    // Update range indicator
-    this.rangeIndicator.setRadius(this.towerData.range);
+    this.refreshEffectiveStats();
   }
 
   /**
@@ -329,7 +344,7 @@ export default class Tower extends Phaser.GameObjects.Container {
    */
   sell() {
     // Calculate refund amount (60% of total investment)
-    const baseCost = this.towerData.cost;
+    const baseCost = this.baseTowerData.cost;
     const upgradeCost = Math.floor(baseCost * 0.5) * (this.level - 1);
     const totalInvestment = baseCost + upgradeCost;
     const refundAmount = Math.floor(totalInvestment * 0.6);

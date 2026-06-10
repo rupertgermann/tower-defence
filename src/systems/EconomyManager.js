@@ -1,10 +1,21 @@
 export default class EconomyManager {
-  constructor(scene) {
-    this.scene = scene;
+  constructor(context = {}, options = {}) {
+    const hasInjectedDependencies = Boolean(
+      context.settings || context.events || context.scene || options.settings || options.events
+    );
+
+    this.scene = hasInjectedDependencies ? context.scene || null : context;
+    this.events = options.events || context.events || this.scene?.events || null;
+    this.settings =
+      options.settings ||
+      context.settings ||
+      this.scene?.registry?.get?.('settings') ||
+      this.scene?.settings ||
+      {};
 
     // Player resources
-    this.lives = window.GAME_SETTINGS.PLAYER.lives;
-    this.money = window.GAME_SETTINGS.PLAYER.money;
+    this.lives = this.settings.PLAYER.lives;
+    this.money = this.settings.PLAYER.money;
     this.score = 0;
 
     // Track stats for scoring
@@ -83,6 +94,17 @@ export default class EconomyManager {
   }
 
   /**
+   * Record a killed enemy and apply its reward through one economy path.
+   * @param {number} reward - Money awarded for the kill
+   * @param {number} count - Number of kills to count
+   */
+  recordEnemyKill(reward = 0, count = 1) {
+    this.enemiesKilled += count;
+    this.money += reward;
+    this.updateScore();
+  }
+
+  /**
    * Add to the waves completed count
    */
   addWaveCompleted() {
@@ -120,7 +142,7 @@ export default class EconomyManager {
     this.addMoney(amount);
 
     // Emit event for UI to show bonus message
-    this.scene.events.emit('showMessage', `Bonus: +${amount} gold\n${reason}`);
+    this.events?.emit('showMessage', `Bonus: +${amount} gold\n${reason}`);
   }
 
   /**
@@ -143,8 +165,8 @@ export default class EconomyManager {
    * Used when restarting the game
    */
   reset() {
-    this.lives = window.GAME_SETTINGS.PLAYER.lives;
-    this.money = window.GAME_SETTINGS.PLAYER.money;
+    this.lives = this.settings.PLAYER.lives;
+    this.money = this.settings.PLAYER.money;
     this.score = 0;
     this.enemiesKilled = 0;
     this.towersBuilt = 0;

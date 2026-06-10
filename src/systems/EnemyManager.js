@@ -1,7 +1,9 @@
 export default class EnemyManager {
   constructor(scene) {
     this.scene = scene;
-    this.enemyGroup = this.scene.add.group();
+    this.enemyGroup = this.scene.physics?.add?.group
+      ? this.scene.physics.add.group()
+      : this.scene.add.group();
   }
 
   update(time, delta) {

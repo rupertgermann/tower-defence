@@ -1,5 +1,4 @@
 import Enemy from './Enemy.js';
-import Phaser from 'phaser';
 
 /**
  * Enemy that splits into smaller enemies when killed.

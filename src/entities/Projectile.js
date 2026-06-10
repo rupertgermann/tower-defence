@@ -8,18 +8,37 @@ export default class Projectile extends Phaser.GameObjects.Image {
     scene.add.existing(this);
 
     // Store projectile data
-    this.type = type;
-    this.projectileData = data; // Renamed from 'data' to avoid conflict with Phaser
-    this.target = target;
+    this.reset(x, y, type, data, target);
 
     // Set up physics body
     scene.physics.world.enable(this);
+    this.syncBody();
+  }
 
-    // Set projectile properties
+  reset(x, y, type, data, target) {
+    this.setPosition(x, y);
+    this.setTexture(type);
+    this.type = type;
+    this.projectileData = data;
+    this.target = target;
+    this.moveAngle = 0;
     this.setScale(0.5);
-
-    // Calculate angle to target
+    this.setActive(true);
+    this.setVisible(true);
+    if (this.body) {
+      this.body.enable = true;
+    }
     this.updateAngle();
+    this.syncBody();
+  }
+
+  deactivate() {
+    this.target = null;
+    this.setActive(false);
+    this.setVisible(false);
+    if (this.body) {
+      this.body.enable = false;
+    }
   }
 
   /**
@@ -90,6 +109,7 @@ export default class Projectile extends Phaser.GameObjects.Image {
     // Update position
     this.x += vx;
     this.y += vy;
+    this.syncBody();
   }
 
   /**
@@ -107,6 +127,11 @@ export default class Projectile extends Phaser.GameObjects.Image {
     // Update position
     this.x += vx;
     this.y += vy;
+    this.syncBody();
+  }
+
+  syncBody() {
+    this.body?.updateFromGameObject?.();
   }
 
   /**

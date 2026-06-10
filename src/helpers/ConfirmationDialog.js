@@ -6,8 +6,6 @@
  * like restarting a game or returning to the main menu.
  */
 
-import Phaser from 'phaser';
-
 export default class ConfirmationDialog {
   /**
    * Create a new confirmation dialog
