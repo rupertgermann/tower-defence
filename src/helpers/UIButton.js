@@ -6,8 +6,6 @@
  * for a consistent UI experience.
  */
 
-import Phaser from 'phaser';
-
 export default class UIButton {
   /**
    * Create a new UI button

@@ -12,7 +12,6 @@ import HealerEnemy from '../entities/HealerEnemy.js';
 import ShieldEnemy from '../entities/ShieldEnemy.js';
 import SplitEnemy from '../entities/SplitEnemy.js';
 import TeleportEnemy from '../entities/TeleportEnemy.js';
-import Projectile from '../entities/Projectile.js';
 import CollisionManager from '../systems/CollisionManager.js';
 import EffectSpawner from '../systems/EffectSpawner.js';
 import TowerManager from '../systems/TowerManager.js';
@@ -57,6 +56,8 @@ export default class GameScene extends Phaser.Scene {
   }
 
   preload() {
+    this.settings = this.registry.get('settings');
+
     // Load audio assets
     this.load.audio('attack', 'assets/attack.wav');
     this.load.audio('enemy_death', 'assets/enemy_death.wav');
@@ -74,7 +75,7 @@ export default class GameScene extends Phaser.Scene {
     this.load.image('placement', 'assets/placement.png');
 
     // Dynamically load tower assets per type and upgrade level
-    Object.entries(window.GAME_SETTINGS.TOWERS).forEach(([type, data]) => {
+    Object.entries(this.settings.TOWERS).forEach(([type, data]) => {
       const key = type.toLowerCase();
       for (let lvl = 1; lvl <= data.maxLevel; lvl++) {
         this.load.image(`tower_${key}_${lvl}`, `assets/tower_${key}_${lvl}.png`);
@@ -82,7 +83,7 @@ export default class GameScene extends Phaser.Scene {
     });
 
     // Dynamically load enemy assets for all configured types
-    Object.keys(window.GAME_SETTINGS.ENEMIES).forEach(type => {
+    Object.keys(this.settings.ENEMIES).forEach(type => {
       const key = type.toLowerCase();
       this.load.image(`enemy_${key}`, `assets/enemy_${key}.png`);
     });
@@ -103,6 +104,8 @@ export default class GameScene extends Phaser.Scene {
   }
 
   create() {
+    this.settings = this.registry.get('settings');
+
     // Initialize systems
     this.pathManager = new PathManager(this);
     this.waveManager = new WaveManager(this);
@@ -140,8 +143,8 @@ export default class GameScene extends Phaser.Scene {
     // Connect to UI scene
     this.scene.launch('UIScene');
     this.events.emit('updateUI', {
-      lives: window.GAME_SETTINGS.PLAYER.lives,
-      money: window.GAME_SETTINGS.PLAYER.money,
+      lives: this.settings.PLAYER.lives,
+      money: this.settings.PLAYER.money,
       wave: this.currentWave,
     });
 
@@ -245,7 +248,7 @@ export default class GameScene extends Phaser.Scene {
 
         // Overlay/icon for special tiles
         if (specialTiles[`${x},${y}`]) {
-          let color = 0x00ffff, alpha = 0.3, icon = null, desc = '';
+          let color = 0x00ffff, alpha = 0.3, desc = '';
           switch (specialTiles[`${x},${y}`]) {
             case 'damage_boost':
               color = 0xffff00; alpha = 0.35; desc = 'Damage Boost: Towers here deal more damage.'; break;
@@ -275,7 +278,7 @@ export default class GameScene extends Phaser.Scene {
           infoZone.setDepth(10);
           this.infoZones.push(infoZone);
 
-          infoZone.on('pointerover', (pointer) => {
+          infoZone.on('pointerover', () => {
             this.specialTileTooltip.setText(desc);
             this.specialTileTooltip.setPosition(
               x * tileSize + tileSize / 2 - this.specialTileTooltip.width / 2,
@@ -371,7 +374,7 @@ export default class GameScene extends Phaser.Scene {
 
     // Get the currently selected tower type from UI
     const selectedTower = this.registry.get('selectedTower') || 'BASIC';
-    const towerData = window.GAME_SETTINGS.TOWERS[selectedTower];
+    const towerData = this.settings.TOWERS[selectedTower];
 
     // Check if player has enough money
     if (this.economyManager.getMoney() >= towerData.cost) {
@@ -439,23 +442,14 @@ export default class GameScene extends Phaser.Scene {
 
     // Force victory for testing (press V key)
     this.input.keyboard.on('keydown-V', () => {
-      console.log('V key pressed - forcing victory');
       this.gameOver(true);
     });
 
     // Show wave end indicator and check for victory when a wave is completed
     this.events.on('waveCompleted', (waveNumber) => {
-      console.log(
-        `Wave ${waveNumber} completed. GameScene.currentWave=${
-          this.currentWave
-        }, WaveManager.currentWave=${this.waveManager.getCurrentWave()}`
-      );
       // Robust, single-responsibility victory check
       const totalWaves = this.waveManager.getTotalWaves();
       if (waveNumber >= totalWaves && !this.isGameOver && !this.gameEnded) {
-        console.log(
-          `Victory condition met: waveNumber=${waveNumber}, totalWaves=${totalWaves}`
-        );
         this.gameOver(true);
       }
     });
@@ -463,11 +457,6 @@ export default class GameScene extends Phaser.Scene {
     // Listen for wave started events to update current wave
     this.events.on('waveStarted', (waveNumber) => {
       this.currentWave = waveNumber;
-      console.log(
-        `Wave ${waveNumber} started. GameScene.currentWave=${
-          this.currentWave
-        }, WaveManager.currentWave=${this.waveManager.getCurrentWave()}`
-      );
     });
   }
 
@@ -502,7 +491,7 @@ export default class GameScene extends Phaser.Scene {
 
   spawnEnemy(type, x, y, data, path, currentPathIndex, t) {
     const enemyType = type.toLowerCase();
-    const enemyData = data || window.GAME_SETTINGS.ENEMIES[type];
+    const enemyData = data || this.settings.ENEMIES[type];
     const usePath = path || this.pathManager.getPath();
     let spawnPoint;
     if (typeof x === 'number' && typeof y === 'number') {
@@ -512,8 +501,6 @@ export default class GameScene extends Phaser.Scene {
     }
 
     let enemy;
-    // Instrumentation: log type and class
-    let debugClass = 'Enemy';
     if (enemyType === 'healer') {
       enemy = new HealerEnemy(
         this,
@@ -523,7 +510,6 @@ export default class GameScene extends Phaser.Scene {
         enemyData,
         usePath
       );
-      debugClass = 'HealerEnemy';
     } else if (enemyType === 'shield') {
       enemy = new ShieldEnemy(
         this,
@@ -533,7 +519,6 @@ export default class GameScene extends Phaser.Scene {
         enemyData,
         usePath
       );
-      debugClass = 'ShieldEnemy';
     } else if (enemyType === 'split') {
       enemy = new SplitEnemy(
         this,
@@ -543,7 +528,6 @@ export default class GameScene extends Phaser.Scene {
         enemyData,
         usePath
       );
-      debugClass = 'SplitEnemy';
       // Optionally set path index/t for mid-path spawns
       if (typeof currentPathIndex === 'number')
         enemy.currentPathIndex = currentPathIndex;
@@ -557,7 +541,6 @@ export default class GameScene extends Phaser.Scene {
         enemyData,
         usePath
       );
-      debugClass = 'TeleportEnemy';
     } else {
       enemy = new Enemy(
         this,
@@ -569,26 +552,11 @@ export default class GameScene extends Phaser.Scene {
       );
     }
 
-    // Debug: log instantiation
-    // eslint-disable-next-line no-console
-    console.log(
-      `[spawnEnemy] type: ${type}, enemyType: ${enemyType}, class: ${debugClass}`
-    );
-
     this.enemyManager.addEnemy(enemy);
   }
 
   spawnProjectile(tower, target, type, data) {
-    const projectile = new Projectile(
-      this,
-      tower.x,
-      tower.y,
-      type,
-      data,
-      target
-    );
-
-    this.projectileManager.addProjectile(projectile);
+    this.projectileManager.spawnProjectile(tower, target, type, data);
   }
 
   gameOver(victory) {
@@ -601,16 +569,9 @@ export default class GameScene extends Phaser.Scene {
       score: this.economyManager.getScore(),
     });
 
-    console.log(
-      `gameOver called with victory=${victory}, gameEnded=${this.gameEnded}`
-    );
-
     // Show victory banner if player won
     if (victory && !this.gameEnded) {
-      console.log('Showing victory banner');
       this.showVictoryBanner();
-    } else if (victory) {
-      console.log('Victory but gameEnded is true, not showing banner');
     }
   }
 
@@ -618,8 +579,6 @@ export default class GameScene extends Phaser.Scene {
    * Display a victory banner when all waves are successfully defended
    */
   showVictoryBanner() {
-    console.log('showVictoryBanner method called');
-
     // Set flag to prevent multiple banners
     this.gameEnded = true;
 
@@ -675,7 +634,6 @@ export default class GameScene extends Phaser.Scene {
 
     // Add click handler to reload the browser window (on the entire screen)
     this.input.once('pointerdown', () => {
-      console.log('Victory banner clicked - reloading window');
       if (this.audioManager) {
         this.audioManager.stopAll();
       }
@@ -708,41 +666,10 @@ export default class GameScene extends Phaser.Scene {
     if (this.audioManager) {
       this.audioManager.playSound('wave_end');
     }
-
-    console.log('Victory banner created and displayed');
-  }
-
-  /**
-   * Play enemy death animation at (x, y)
-   */
-  playDeathAnimation(x, y) {
-    const emitter = this.add.particles(0, 0, 'explosion', {
-      lifespan: 400,
-      speed: { min: 60, max: 160 },
-      scale: { start: 0.5, end: 0 },
-      quantity: 15,
-      alpha: { start: 1, end: 0 },
-      angle: { min: 0, max: 360 },
-      blendMode: 'ADD',
-    });
-    emitter.explode(15, x, y);
-    this.time.delayedCall(420, () => {
-      emitter.destroy();
-    });
   }
 
   // --- Add cleanup method for robust restart ---
   cleanup() {
-    console.log('[GameScene.cleanup] called. this.towerManager:', this.towerManager);
-    if (this.towerManager) {
-      console.log('[GameScene.cleanup] this.towerManager.towerGroup:', this.towerManager.towerGroup);
-    }
-    if (this.enemyManager) {
-      console.log('[GameScene.cleanup] this.enemyManager.enemyGroup:', this.enemyManager.enemyGroup);
-    }
-    if (this.projectileManager) {
-      console.log('[GameScene.cleanup] this.projectileManager.projectileGroup:', this.projectileManager.projectileGroup);
-    }
     // Clear all managers (defensive: check for group existence)
     if (this.towerManager && this.towerManager.towerGroup) {
       this.towerManager.clear();
@@ -752,6 +679,10 @@ export default class GameScene extends Phaser.Scene {
     }
     if (this.projectileManager && this.projectileManager.projectileGroup) {
       this.projectileManager.clear();
+    }
+    if (this.effectSpawner) {
+      this.effectSpawner.clear();
+      this.effectSpawner = null;
     }
     // Remove placement tiles
     if (this.placementTiles) {

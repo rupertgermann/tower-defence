@@ -1,4 +1,6 @@
+import Phaser from 'phaser';
 import Tower from './Tower.js';
+import { createMultiplierModifier } from '../utils/statModifiers.js';
 
 /**
  * SupportTower - Buffs nearby towers' fire rate.
@@ -12,8 +14,20 @@ export default class SupportTower extends Tower {
     this.buffDuration = 1200; // ms, duration of buff effect
     this.lastBuffTime = 0;
     this.activeBuffs = new Set();
+    this.buffModifierId = Symbol(`support-${this.x}-${this.y}-${Date.now()}`);
     // Hide range indicator by default, show buff radius instead
     this.rangeIndicator.setRadius(this.buffRadius);
+  }
+
+  /**
+   * Remove active buffs before destroying the support tower.
+   */
+  destroy(fromScene) {
+    for (const tower of this.activeBuffs) {
+      this.removeBuff(tower);
+    }
+    this.activeBuffs.clear();
+    super.destroy(fromScene);
   }
 
   /**
@@ -33,7 +47,10 @@ export default class SupportTower extends Tower {
     }
 
     // Buff towers in range
-    const towers = this.scene.towerManager && this.scene.towerManager.getAll ? this.scene.towerManager.getAll() : [];
+    const towers =
+      this.scene.towerManager && this.scene.towerManager.getAll
+        ? this.scene.towerManager.getAll()
+        : [];
     for (const tower of towers) {
       if (tower === this) continue;
       if (this.isTowerInBuffRange(tower)) {
@@ -60,32 +77,35 @@ export default class SupportTower extends Tower {
    * Apply the buff to a tower.
    */
   applyBuffToTower(tower) {
-    if (!tower._supportBuffs) tower._supportBuffs = {};
-    if (!tower._supportBuffs[this]) {
-      // Only apply if not already buffed by this support tower
-      if (this.buffType === 'fireRate' && tower.towerData.fireRate > 0) {
-        tower.towerData.fireRate *= 1 - this.buffAmount;
-        tower._supportBuffs[this] = true;
-      }
+    if (
+      this.buffType !== 'fireRate' ||
+      typeof tower.addStatModifier !== 'function'
+    ) {
+      return;
     }
+
+    tower.addStatModifier(
+      createMultiplierModifier(
+        this.buffModifierId,
+        'fireRate',
+        1 - this.buffAmount
+      )
+    );
   }
 
   /**
    * Remove the buff from a tower.
    */
   removeBuff(tower) {
-    if (tower._supportBuffs && tower._supportBuffs[this]) {
-      if (this.buffType === 'fireRate' && tower.towerData.fireRate > 0) {
-        tower.towerData.fireRate /= 1 - this.buffAmount;
-      }
-      delete tower._supportBuffs[this];
+    if (typeof tower.removeStatModifier === 'function') {
+      tower.removeStatModifier(this.buffModifierId);
     }
   }
 
   /**
    * Override update to apply buffs.
    */
-  update(time, delta, enemies) {
+  update(time) {
     if (!this.isActive) return;
     this.applyBuff(time);
   }

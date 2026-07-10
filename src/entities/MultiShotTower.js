@@ -1,4 +1,5 @@
 import Tower from './Tower.js';
+import { selectTargetsByProgress } from '../utils/targeting.js';
 
 /**
  * MultiShotTower - Attacks multiple targets simultaneously.
@@ -15,14 +16,12 @@ export default class MultiShotTower extends Tower {
    * @returns {Array}
    */
   findTargets(enemies) {
-    const targets = [];
-    for (const enemy of enemies) {
-      if (targets.length >= this.targetCount) break;
-      if (this.isValidTarget(enemy)) {
-        targets.push(enemy);
-      }
-    }
-    return targets;
+    return selectTargetsByProgress(enemies, {
+      origin: this,
+      range: this.towerData.range,
+      count: this.targetCount,
+      canTargetFlying: this.canTargetFlying(),
+    });
   }
 
   /**

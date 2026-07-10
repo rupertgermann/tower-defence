@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import UIButton from '../helpers/UIButton.js';
 import ConfirmationDialog from '../helpers/ConfirmationDialog.js';
-import UIHelpers, { getPriceColor, setButtonAffordability } from '../helpers/UIHelpers.js';
+import { getPriceColor, setButtonAffordability } from '../helpers/UIHelpers.js';
 
 // General dialog style config for confirmation dialogs
 const DIALOG_STYLE = {
@@ -65,6 +65,9 @@ export default class UIScene extends Phaser.Scene {
     // Store the current tower for live updates in the upgrade panel
     this.currentTowerForUpgradePanel = null;
     this._boundUpgradePanelGoldListener = null;
+    this._onScenePointerDown = this._onScenePointerDown.bind(this);
+    this._onGameStart = this._onGameStart.bind(this);
+    this._onCanvasMouseLeave = this._onCanvasMouseLeave.bind(this);
   }
 
   /**
@@ -88,10 +91,8 @@ export default class UIScene extends Phaser.Scene {
       console.warn('[UIScene] showTowerInfo called with null/invalid tower:', tower);
       return;
     }
-    // Remove existing panel if present
-    if (this.towerInfoPanel) {
-      this.towerInfoPanel.destroy(true);
-    }
+    // Remove existing panel and its live update listener if present
+    this.hideTowerInfo();
 
     // Store the current tower for live updates
     this.currentTowerForUpgradePanel = tower;
@@ -110,17 +111,11 @@ export default class UIScene extends Phaser.Scene {
       0.95
     );
     panelBg.setOrigin(0, 0);
-    console.log('[TowerInfoPanel] Creating panelBg, calling setInteractive');
     panelBg.setInteractive();
-    panelBg.on('pointerdown', (pointer) => {
-      console.log('[TowerInfoPanel] panelBg pointerdown', pointer);
-    });
-    console.log('[TowerInfoPanel] panelBg depth:', panelBg.depth, 'input:', panelBg.input);
 
     // Create the panel container
     this.towerInfoPanel = this.add.container(panelX, panelY);
     this.towerInfoPanel.add(panelBg);
-    console.log('[TowerInfoPanel] towerInfoPanel depth:', this.towerInfoPanel.depth);
 
     // Tower name
     const nameText = this.add.text(
@@ -210,7 +205,6 @@ export default class UIScene extends Phaser.Scene {
         // Defensive: check if still interactive
         if (!upgradeBtn.input || !upgradeBtn.input.enabled) return;
 
-        // LOG: Recalculate live state at click time
         const currentMoney = this.scene.get('GameScene').economyManager.getMoney();
         let canUpgrade = typeof tower.upgrade === 'function' && (!tower.maxLevel || tower.level < tower.maxLevel);
         let upgradeCost = 0;
@@ -222,13 +216,12 @@ export default class UIScene extends Phaser.Scene {
           }
         }
         const canAffordUpgrade = currentMoney >= upgradeCost;
-        console.log('[UpgradeBtn] Clicked. Gold:', currentMoney, 'UpgradeCost:', upgradeCost, 'canUpgrade:', canUpgrade, 'canAffordUpgrade:', canAffordUpgrade);
 
         // Check if can upgrade and can afford
         if (canUpgrade && canAffordUpgrade) {
           const audioManager = this.scene.get('GameScene').audioManager;
           if (audioManager) audioManager.playSound('upgrade');
-          const upgraded = tower.upgrade();
+          tower.upgrade();
           this.scene.get('GameScene').events.emit('updateUI', {
             money: this.scene.get('GameScene').economyManager.getMoney(),
           });
@@ -239,7 +232,6 @@ export default class UIScene extends Phaser.Scene {
           this.showMessage('Cannot upgrade: \ninsufficient funds\nor max level reached.', 3000);
         }
       });
-      console.log('[UpgradeBtn] Handler attached to upgradeBtn');
       // Optionally store references if you want to update on gold change
       this.upgradeBtn = upgradeBtn;
       this.upgradeText = upgradeText;
@@ -283,7 +275,7 @@ export default class UIScene extends Phaser.Scene {
     }
     // Remove gold change listener for upgrade panel
     const gameScene = this.scene.get('GameScene');
-    if (this._boundUpgradePanelGoldListener) {
+    if (gameScene && gameScene.events && this._boundUpgradePanelGoldListener) {
       gameScene.events.off('updateUI', this._boundUpgradePanelGoldListener);
     }
     // Remove all pointer events from upgradeBtn if present
@@ -292,6 +284,8 @@ export default class UIScene extends Phaser.Scene {
       this.upgradeBtn = null;
     }
     this.currentTowerForUpgradePanel = null;
+    this.upgradeText = null;
+    this.upgradeCost = null;
   }
 
   /**
@@ -322,12 +316,18 @@ export default class UIScene extends Phaser.Scene {
 
   create() {
     // Register shutdown handler for cleanup
-    this.events.on('shutdown', this.shutdown, this);
+    this.events.once('shutdown', this.shutdown, this);
+    this.settings = this.registry.get('settings');
 
     // Get initial values
-    this.lives = window.GAME_SETTINGS.PLAYER.lives;
-    this.money = window.GAME_SETTINGS.PLAYER.money;
+    this.lives = this.settings.PLAYER.lives;
+    this.money = this.settings.PLAYER.money;
     this.wave = 0;
+    this.towerButtons = [];
+    this.currentTowerForUpgradePanel = null;
+    this.upgradeBtn = null;
+    this.upgradeText = null;
+    this.upgradeCost = null;
 
     // Create UI container
     this.uiContainer = this.add.container(0, 0);
@@ -378,11 +378,7 @@ export default class UIScene extends Phaser.Scene {
     //   }
     // });
     // Fade out if mouse leaves the game canvas completely during an active wave
-    // this.game.canvas.addEventListener('mouseleave', () => {
-    //   if (this.lowerBarVisible && this.isWaveActive()) {
-    //     this.hideLowerBar();
-    //   }
-    // });
+    // this.game.canvas.addEventListener('mouseleave', this._onCanvasMouseLeave);
   }
 
   createUIBackground() {
@@ -421,7 +417,7 @@ export default class UIScene extends Phaser.Scene {
     // Get total waves from WaveManager if available, otherwise use base waves
     const totalWaves = this.scene.get('GameScene').waveManager
       ? this.scene.get('GameScene').waveManager.getTotalWaves()
-      : window.GAME_SETTINGS.WAVES.length;
+      : this.settings.WAVES.length;
 
     this.waveText = this.add.text(435, 30, `Wave: ${this.wave}/${totalWaves}`, {
       fontSize: '24px',
@@ -431,7 +427,7 @@ export default class UIScene extends Phaser.Scene {
 
     // Difficulty display
     const difficultyKey = this.registry.get('selectedDifficulty') || 'EASY';
-    const difficultyData = window.GAME_SETTINGS.DIFFICULTY[difficultyKey];
+    const difficultyData = this.settings.DIFFICULTY[difficultyKey];
 
     // Get color based on difficulty
     let difficultyColor;
@@ -478,10 +474,10 @@ export default class UIScene extends Phaser.Scene {
     const startY = 720 - 93;
 
     // Create buttons for each tower type
-    const towerTypes = Object.keys(window.GAME_SETTINGS.TOWERS);
+    const towerTypes = Object.keys(this.settings.TOWERS);
 
     towerTypes.forEach((type, index) => {
-      const towerData = window.GAME_SETTINGS.TOWERS[type];
+      const towerData = this.settings.TOWERS[type];
       const x = startX + (buttonWidth + padding) * index;
 
       // Button background
@@ -701,56 +697,61 @@ export default class UIScene extends Phaser.Scene {
   }
 
   setupEventListeners() {
+    const gameScene = this.scene.get('GameScene');
+
     // Listen for UI update events from game scene
-    this.scene.get('GameScene').events.on('updateUI', this.updateUI, this);
+    gameScene.events.on('updateUI', this.updateUI, this);
 
     // Listen for wave events
-    this.scene
-      .get('GameScene')
-      .events.on('waveStarted', this.onWaveStarted, this);
-    this.scene
-      .get('GameScene')
-      .events.on('waveCompleted', this.onWaveCompleted, this);
+    gameScene.events.on('waveStarted', this.onWaveStarted, this);
+    gameScene.events.on('waveCompleted', this.onWaveCompleted, this);
 
     // Listen for game over
-    this.scene.get('GameScene').events.on('gameOver', this.onGameOver, this);
+    gameScene.events.on('gameOver', this.onGameOver, this);
 
     // Listen for messages
-    this.scene
-      .get('GameScene')
-      .events.on('showMessage', this.showMessage, this);
+    gameScene.events.on('showMessage', this.showMessage, this);
 
     // Listen for tower info display
-    this.scene.get('GameScene').events.on('showTowerInfo', this.showTowerInfo, this);
+    gameScene.events.on('showTowerInfo', this.showTowerInfo, this);
 
     // Hide tower info when clicking elsewhere (optional: could be improved)
-    this.input.on('pointerdown', (pointer, currentlyOver) => {
-      console.log('[UIScene] Scene pointerdown', pointer, 'currentlyOver:', currentlyOver);
-      // If the tower info panel is open
-      if (this.towerInfoPanel) {
-        // Gather all objects that are part of the panel (panel + children)
-        const panelObjects = [this.towerInfoPanel];
-        if (this.towerInfoPanel.getAll) {
-          panelObjects.push(...this.towerInfoPanel.getAll());
-        } else if (this.towerInfoPanel.list) {
-          panelObjects.push(...this.towerInfoPanel.list);
-        }
-        // If click is NOT on the panel or any of its children, hide it
-        if (!currentlyOver.some(obj => panelObjects.includes(obj))) {
-          this.hideTowerInfo();
-        }
-      } else {
-        // If no panel, old logic (optional: could skip)
-        if (!currentlyOver.some(obj => obj === this.towerInfoPanel)) {
-          this.hideTowerInfo();
-        }
-      }
-    });
+    this.input.on('pointerdown', this._onScenePointerDown);
 
     // On game start, show lower bar
-    this.scene.get('GameScene').events.on('gameStart', () => {
-      this.isGameStopped = false;
-    });
+    gameScene.events.on('gameStart', this._onGameStart);
+  }
+
+  _onScenePointerDown(_pointer, currentlyOver = []) {
+    // If the tower info panel is open
+    if (this.towerInfoPanel) {
+      // Gather all objects that are part of the panel (panel + children)
+      const panelObjects = [this.towerInfoPanel];
+      if (this.towerInfoPanel.getAll) {
+        panelObjects.push(...this.towerInfoPanel.getAll());
+      } else if (this.towerInfoPanel.list) {
+        panelObjects.push(...this.towerInfoPanel.list);
+      }
+      // If click is NOT on the panel or any of its children, hide it
+      if (!currentlyOver.some(obj => panelObjects.includes(obj))) {
+        this.hideTowerInfo();
+      }
+    } else {
+      // If no panel, old logic (optional: could skip)
+      if (!currentlyOver.some(obj => obj === this.towerInfoPanel)) {
+        this.hideTowerInfo();
+      }
+    }
+  }
+
+  _onGameStart() {
+    this.isGameStopped = false;
+  }
+
+  _onCanvasMouseLeave() {
+    if (this.lowerBarVisible && this.isWaveActive()) {
+      this.hideLowerBar();
+    }
   }
 
   updateUI(data) {
@@ -793,7 +794,7 @@ export default class UIScene extends Phaser.Scene {
         console.warn('[updateTowerButtonStates] Skipping destroyed button or costText:', towerButton);
         continue;
       }
-      const towerCost = window.GAME_SETTINGS.TOWERS[towerButton.type].cost;
+      const towerCost = this.settings.TOWERS[towerButton.type].cost;
       const canAfford = this.money >= towerCost;
       towerButton.costText.setFill(getPriceColor(canAfford));
       setButtonAffordability(towerButton.button, canAfford, 0x444444, 0x888888);
@@ -895,8 +896,6 @@ export default class UIScene extends Phaser.Scene {
     
     // Update UI button states for game over
     this.updateUIButtonStates(true);
-
-    console.log(`UIScene.onGameOver called with victory=${data.victory}`);
   }
 
   setWaveButtonEnabled(enabled) {
@@ -943,11 +942,11 @@ export default class UIScene extends Phaser.Scene {
   }
 
   // --- Lower bar fade logic ---
-  showLowerBar(force = false) {
+  showLowerBar() {
     // Deprecated: Lower bar is always visible now
   }
 
-  hideLowerBar(force = false) {
+  hideLowerBar() {
     // Deprecated: Lower bar is always visible now
   }
 
@@ -1066,6 +1065,32 @@ export default class UIScene extends Phaser.Scene {
   }
 
   shutdown() {
+    const gameScene = this.scene.get('GameScene');
+
+    // Remove event listeners first so restart/shutdown cannot receive stale updates.
+    if (gameScene && gameScene.events) {
+      gameScene.events.off('updateUI', this.updateUI, this);
+      gameScene.events.off('waveStarted', this.onWaveStarted, this);
+      gameScene.events.off('waveCompleted', this.onWaveCompleted, this);
+      gameScene.events.off('gameOver', this.onGameOver, this);
+      gameScene.events.off('showMessage', this.showMessage, this);
+      gameScene.events.off('showTowerInfo', this.showTowerInfo, this);
+      gameScene.events.off('gameStart', this._onGameStart);
+      if (this._boundUpgradePanelGoldListener) {
+        gameScene.events.off('updateUI', this._boundUpgradePanelGoldListener);
+      }
+    }
+
+    if (this.input) {
+      this.input.off('pointerdown', this._onScenePointerDown);
+    }
+
+    if (this.game && this.game.canvas) {
+      this.game.canvas.removeEventListener('mouseleave', this._onCanvasMouseLeave);
+    }
+
+    this.hideTowerInfo();
+
     // Destroy UI buttons if they exist
     if (this.muteButton) {
       this.muteButton.destroy();
@@ -1096,27 +1121,27 @@ export default class UIScene extends Phaser.Scene {
     // Destroy all tower buttons and their text objects
     if (this.towerButtons && Array.isArray(this.towerButtons)) {
       for (const towerButton of this.towerButtons) {
+        if (towerButton.button && towerButton.button.removeAllListeners) {
+          towerButton.button.removeAllListeners();
+        }
         if (towerButton.button && towerButton.button.destroy) towerButton.button.destroy();
+        if (towerButton.icon && towerButton.icon.destroy) towerButton.icon.destroy();
         if (towerButton.costText && towerButton.costText.destroy) towerButton.costText.destroy();
         if (towerButton.nameText && towerButton.nameText.destroy) towerButton.nameText.destroy();
       }
       this.towerButtons = [];
     }
-    // Remove event listeners from GameScene
-    const gameScene = this.scene.get('GameScene');
-    if (gameScene && gameScene.events) {
-      gameScene.events.off('updateUI', this.updateUI, this);
-      gameScene.events.off('waveStarted', this.onWaveStarted, this);
-      gameScene.events.off('waveCompleted', this.onWaveCompleted, this);
-      gameScene.events.off('gameOver', this.onGameOver, this);
-      gameScene.events.off('showMessage', this.showMessage, this);
-      gameScene.events.off('showTowerInfo', this.showTowerInfo, this);
-      gameScene.events.off('gameStart');
-    }
 
-    // Remove pointer event listeners
-    this.input.off('pointerdown');
-    // Remove canvas event listener
-    this.game.canvas.removeEventListener('mouseleave', this.hideLowerBar);
+    if (this.waveButton) {
+      if (this.waveButton.removeAllListeners) {
+        this.waveButton.removeAllListeners();
+      }
+      this.waveButton.destroy();
+      this.waveButton = null;
+    }
+    if (this.waveButtonText) {
+      this.waveButtonText.destroy();
+      this.waveButtonText = null;
+    }
   }
 }

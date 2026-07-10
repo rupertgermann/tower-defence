@@ -1,6 +1,3 @@
-// Phaser Sound & Scene Lifecycle Best Practices Refactor
-import Phaser from 'phaser';
-
 export default class AudioManager {
   /**
    * @param {Phaser.Scene} scene - The scene to attach audio to

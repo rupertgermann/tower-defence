@@ -16,6 +16,8 @@ export default class MapSelectScene extends Phaser.Scene {
   }
 
   create() {
+    this.settings = this.registry.get('settings');
+
     // Stop global background music if playing when entering map select/home
     import('../systems/AudioManager.js').then(({ default: AudioManager }) => {
       AudioManager.stopGlobalMusic(this, 'bgm');
@@ -105,7 +107,7 @@ export default class MapSelectScene extends Phaser.Scene {
     this.difficultyButtons = [];
 
     this.DIFFICULTY_KEYS.forEach((key, idx) => {
-      const difficultyData = window.GAME_SETTINGS.DIFFICULTY[key];
+      const difficultyData = this.settings.DIFFICULTY[key];
       const x = difficultyStartX + idx * difficultySpacing;
 
       // Get color based on difficulty

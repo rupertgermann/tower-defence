@@ -1,5 +1,5 @@
 import Enemy from './Enemy.js';
-import Phaser from 'phaser';
+import { teleportPath } from '../utils/pathMovement.js';
 
 /**
  * Enemy that can teleport forward along the path.
@@ -43,18 +43,22 @@ export default class TeleportEnemy extends Enemy {
       },
     });
 
-    // Advance along the path
-    let newIndex = this.currentPathIndex + this.teleportDistance;
-    if (newIndex >= this.path.length - 1) {
-      newIndex = this.path.length - 2;
-    }
-    this.currentPathIndex = newIndex;
-    this.t = 0; // Start at beginning of new segment
+    const nextState = teleportPath(
+      this.path,
+      {
+        currentPathIndex: this.currentPathIndex,
+        t: this.t,
+        reachedEnd: this.reachedEnd,
+      },
+      this.teleportDistance
+    );
 
-    // Instantly update position
-    const currentPoint = this.path[this.currentPathIndex];
-    const nextPoint = this.path[this.currentPathIndex + 1];
-    this.x = Phaser.Math.Linear(currentPoint.x, nextPoint.x, this.t);
-    this.y = Phaser.Math.Linear(currentPoint.y, nextPoint.y, this.t);
+    this.currentPathIndex = nextState.currentPathIndex;
+    this.t = nextState.t;
+    this.reachedEnd = nextState.reachedEnd;
+    this.x = nextState.x;
+    this.y = nextState.y;
+    this.rotation = nextState.angle;
+    this.syncBody();
   }
 }

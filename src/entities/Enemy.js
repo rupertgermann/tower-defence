@@ -1,4 +1,9 @@
 import Phaser from 'phaser';
+import {
+  getPathMetrics,
+  getPathProgress,
+  stepPath,
+} from '../utils/pathMovement.js';
 
 export default class Enemy extends Phaser.GameObjects.Container {
   /**
@@ -6,9 +11,6 @@ export default class Enemy extends Phaser.GameObjects.Container {
    * @param {boolean} fromScene - Whether this Game Object is being destroyed by the Scene
    */
   destroy(fromScene) {
-    // Store a reference to the data
-    const dataRef = this.data;
-
     // Set data to null to prevent Phaser from trying to destroy it
     this.data = null;
 
@@ -16,19 +18,25 @@ export default class Enemy extends Phaser.GameObjects.Container {
     super.destroy(fromScene);
   }
 
-  constructor(scene, x, y, type, data, path) {
+  constructor(scene, x, y, type, data, path, options = {}) {
     super(scene, x, y);
 
     // Add to scene
     scene.add.existing(this);
 
     // Get difficulty multipliers
+    this.settings =
+      options.settings ||
+      scene.settings ||
+      scene.registry?.get?.('settings') ||
+      {};
     this.difficultyMultipliers = this.getDifficultyMultipliers(scene);
 
     // Store enemy data
     this.type = type;
     this.data = { ...data }; // Clone data to avoid modifying original
     this.path = path;
+    this.pathMetrics = getPathMetrics(path);
 
     // Apply difficulty multipliers to enemy stats
     this.applyDifficultyMultipliers();
@@ -52,6 +60,7 @@ export default class Enemy extends Phaser.GameObjects.Container {
     // Set up physics body
     scene.physics.world.enable(this);
     this.body.setCircle(16); // Adjust size as needed
+    this.syncBody();
   }
 
   /**
@@ -62,7 +71,7 @@ export default class Enemy extends Phaser.GameObjects.Container {
   getDifficultyMultipliers(scene) {
     // Get selected difficulty from registry (default to EASY if not set)
     const difficultyKey = scene.registry.get('selectedDifficulty') || 'EASY';
-    return window.GAME_SETTINGS.DIFFICULTY[difficultyKey];
+    return this.settings.DIFFICULTY[difficultyKey];
   }
 
   /**
@@ -134,55 +143,28 @@ export default class Enemy extends Phaser.GameObjects.Container {
     // Convert speed from pixels per second to pixels per frame
     const pixelsToMove = (speed * delta) / 1000;
 
-    // Calculate path segment length
-    const currentPoint = this.path[this.currentPathIndex];
-    const nextPoint = this.path[this.currentPathIndex + 1];
-
-    if (!nextPoint) {
-      // Reached the end of the path
-      this.reachedEnd = true;
-      return;
-    }
-
-    const segmentLength = Phaser.Math.Distance.Between(
-      currentPoint.x,
-      currentPoint.y,
-      nextPoint.x,
-      nextPoint.y
+    const nextState = stepPath(
+      this.path,
+      {
+        currentPathIndex: this.currentPathIndex,
+        t: this.t,
+        reachedEnd: this.reachedEnd,
+      },
+      pixelsToMove,
+      this.pathMetrics
     );
 
-    // Calculate how far along the segment to move
-    const distanceToMove = pixelsToMove / segmentLength;
-    this.t += distanceToMove;
+    this.currentPathIndex = nextState.currentPathIndex;
+    this.t = nextState.t;
+    this.reachedEnd = nextState.reachedEnd;
+    this.x = nextState.x;
+    this.y = nextState.y;
+    this.rotation = nextState.angle;
+    this.syncBody();
+  }
 
-    // Check if we've reached the next point
-    if (this.t >= 1) {
-      // Move to next path segment
-      this.currentPathIndex++;
-      this.t = this.t - 1; // Carry over any remaining movement
-
-      // Check if we've reached the end of the path
-      if (this.currentPathIndex >= this.path.length - 1) {
-        this.reachedEnd = true;
-        return;
-      }
-    }
-
-    // Update position
-    const currentPoint2 = this.path[this.currentPathIndex];
-    const nextPoint2 = this.path[this.currentPathIndex + 1];
-
-    this.x = Phaser.Math.Linear(currentPoint2.x, nextPoint2.x, this.t);
-    this.y = Phaser.Math.Linear(currentPoint2.y, nextPoint2.y, this.t);
-
-    // Update rotation to face movement direction
-    const angle = Phaser.Math.Angle.Between(
-      currentPoint2.x,
-      currentPoint2.y,
-      nextPoint2.x,
-      nextPoint2.y
-    );
-    this.rotation = angle;
+  syncBody() {
+    this.body?.updateFromGameObject?.();
   }
 
   /**
@@ -210,21 +192,6 @@ export default class Enemy extends Phaser.GameObjects.Container {
     // Reduce health
     this.health -= amount;
 
-    // Particle effect: hit spark at enemy position
-    if (!this.hitEmitter) {
-      this.hitEmitter = this.scene.add.particles(0, 0, 'explosion', {
-        lifespan: 180,
-        speed: { min: 40, max: 90 },
-        scale: { start: 0.13, end: 0 },
-        quantity: 6,
-        angle: { min: 0, max: 360 },
-        tint: [0xffff00, 0xff8800, 0xffffff],
-        blendMode: 'ADD',
-      });
-      this.add(this.hitEmitter);
-    }
-    this.hitEmitter.explode(6, 0, 0);
-
     // Check if dead
     if (this.health <= 0) {
       this.die();
@@ -247,25 +214,6 @@ export default class Enemy extends Phaser.GameObjects.Container {
 
     this.isDying = true;
 
-    // Store a reference to the scene and economyManager
-    const scene = this.scene;
-    const economyManager = this.scene.economyManager;
-
-    // Enhanced visual effect: particle explosion on death
-    if (scene.add && scene.textures.exists('explosion')) {
-      const explosion = scene.add.particles(this.x, this.y, 'explosion', {
-        lifespan: 800,
-        speed: { min: 50, max: 120 },
-        scale: { start: 0.5, end: 0 },
-        quantity: 18,
-        blendMode: 'ADD',
-      });
-      // Remove particles after effect
-      scene.time.delayedCall(900, () => {
-        if (explosion) explosion.destroy();
-      });
-    }
-
     // Play death animation
     this.scene.tweens.add({
       targets: this,
@@ -273,9 +221,6 @@ export default class Enemy extends Phaser.GameObjects.Container {
       scale: 1.5,
       duration: 300,
       onComplete: () => {
-        // Add kill to economy manager
-        economyManager.addEnemyKill();
-
         // Destroy the enemy
         this.destroy();
       },
@@ -338,39 +283,14 @@ export default class Enemy extends Phaser.GameObjects.Container {
    * @returns {number} Position along path
    */
   getPathProgress() {
-    // Calculate total path length
-    let totalLength = 0;
-    for (let i = 0; i < this.path.length - 1; i++) {
-      totalLength += Phaser.Math.Distance.Between(
-        this.path[i].x,
-        this.path[i].y,
-        this.path[i + 1].x,
-        this.path[i + 1].y
-      );
-    }
-
-    // Calculate current progress
-    let currentProgress = 0;
-
-    // Add completed segments
-    for (let i = 0; i < this.currentPathIndex; i++) {
-      currentProgress += Phaser.Math.Distance.Between(
-        this.path[i].x,
-        this.path[i].y,
-        this.path[i + 1].x,
-        this.path[i + 1].y
-      );
-    }
-
-    // Add current segment progress
-    const currentSegmentLength = Phaser.Math.Distance.Between(
-      this.path[this.currentPathIndex].x,
-      this.path[this.currentPathIndex].y,
-      this.path[this.currentPathIndex + 1].x,
-      this.path[this.currentPathIndex + 1].y
+    return getPathProgress(
+      this.path,
+      {
+        currentPathIndex: this.currentPathIndex,
+        t: this.t,
+        reachedEnd: this.reachedEnd,
+      },
+      this.pathMetrics
     );
-    currentProgress += currentSegmentLength * this.t;
-
-    return currentProgress / totalLength;
   }
 }

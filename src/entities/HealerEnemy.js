@@ -26,11 +26,11 @@ export default class HealerEnemy extends Enemy {
 
     // Activate healing ability
     if (time > this.lastHealTime + this.healInterval) {
-      this.heal(time);
+      this.healNearbyEnemies(time);
     }
   }
 
-  heal(time) {
+  healNearbyEnemies(time) {
     this.lastHealTime = time;
 
     // Show healing aura

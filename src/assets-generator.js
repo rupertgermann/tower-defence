@@ -629,6 +629,8 @@ function drawUiButton(kind, width, height) {
   return canvas(width, height, (ctx, w, h) => {
     const cx = w / 2;
     const cy = h / 2;
+    const iconFill = '#fff7df';
+    const iconStroke = '#1b241f';
 
     ctx.shadowColor = 'rgba(0,0,0,0.42)';
     ctx.shadowBlur = 8;
@@ -653,55 +655,87 @@ function drawUiButton(kind, width, height) {
 
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#fff7df';
-    ctx.fillStyle = '#fff7df';
+    ctx.strokeStyle = iconFill;
+    ctx.fillStyle = iconFill;
 
     if (kind === 'mute' || kind === 'unmute') {
       polygon(ctx, [
-        [cx - 24, cy - 10],
-        [cx - 12, cy - 10],
-        [cx + 4, cy - 25],
-        [cx + 4, cy + 25],
-        [cx - 12, cy + 10],
-        [cx - 24, cy + 10],
-      ], '#fff7df', '#1b241f', 2.4);
+        [cx - 27, cy - 11],
+        [cx - 16, cy - 11],
+        [cx + 3, cy - 26],
+        [cx + 3, cy + 26],
+        [cx - 16, cy + 11],
+        [cx - 27, cy + 11],
+      ], iconFill, iconStroke, 3);
       if (kind === 'unmute') {
+        ctx.strokeStyle = iconStroke;
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.arc(cx + 5, cy, 13, -0.7, 0.7);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx + 8, cy, 22, -0.62, 0.62);
+        ctx.stroke();
+
+        ctx.strokeStyle = iconFill;
         ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.arc(cx + 7, cy, 13, -0.7, 0.7);
+        ctx.arc(cx + 5, cy, 13, -0.7, 0.7);
         ctx.stroke();
         ctx.beginPath();
-        ctx.arc(cx + 11, cy, 22, -0.58, 0.58);
+        ctx.arc(cx + 8, cy, 22, -0.62, 0.62);
         ctx.stroke();
       } else {
-        line(ctx, cx + 14, cy - 16, cx + 31, cy + 16, '#fff7df', 6);
-        line(ctx, cx + 31, cy - 16, cx + 14, cy + 16, '#fff7df', 6);
-        line(ctx, cx + 14, cy - 16, cx + 31, cy + 16, '#1b241f', 2);
-        line(ctx, cx + 31, cy - 16, cx + 14, cy + 16, '#1b241f', 2);
+        line(ctx, cx + 17, cy - 15, cx + 31, cy + 15, iconStroke, 9);
+        line(ctx, cx + 31, cy - 15, cx + 17, cy + 15, iconStroke, 9);
+        line(ctx, cx + 17, cy - 15, cx + 31, cy + 15, iconFill, 5);
+        line(ctx, cx + 31, cy - 15, cx + 17, cy + 15, iconFill, 5);
       }
     } else if (kind === 'restart') {
+      const radius = 21;
+
+      ctx.strokeStyle = iconStroke;
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      ctx.arc(cx, cy + 2, radius, 0.85, Math.PI * 1.52);
+      ctx.stroke();
+
+      ctx.strokeStyle = iconFill;
       ctx.lineWidth = 6;
       ctx.beginPath();
-      ctx.arc(cx, cy, 20, 0.42, Math.PI * 1.78);
+      ctx.arc(cx, cy + 2, radius, 0.85, Math.PI * 1.52);
       ctx.stroke();
+
       polygon(ctx, [
-        [cx - 8, cy - 20],
-        [cx + 15, cy - 25],
-        [cx + 8, cy - 4],
-      ], '#fff7df', '#1b241f', 2);
+        [cx + 16, cy - 19],
+        [cx - 2, cy - 23],
+        [cx + 5, cy - 5],
+      ], iconFill, iconStroke, 2.5);
     } else if (kind === 'mainmenu') {
       polygon(ctx, [
-        [cx - 24, cy - 2],
-        [cx, cy - 27],
-        [cx + 24, cy - 2],
-      ], '#fff7df', '#1b241f', 2.2);
-      roundedRect(ctx, cx - 18, cy - 2, 36, 30, 4);
-      ctx.fillStyle = '#fff7df';
+        [cx - 26, cy - 5],
+        [cx, cy - 28],
+        [cx + 26, cy - 5],
+        [cx + 21, cy],
+        [cx, cy - 18],
+        [cx - 21, cy],
+      ], iconFill, iconStroke, 3);
+
+      roundedRect(ctx, cx - 21, cy - 3, 42, 32, 3);
+      ctx.fillStyle = iconFill;
       ctx.fill();
-      ctx.strokeStyle = '#1b241f';
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = iconStroke;
+      ctx.lineWidth = 3;
       ctx.stroke();
-      roundedRect(ctx, cx - 5, cy + 10, 10, 18, 2);
+
+      roundedRect(ctx, cx - 6, cy + 10, 12, 19, 2);
+      ctx.fillStyle = '#314038';
+      ctx.fill();
+      ctx.strokeStyle = iconStroke;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      roundedRect(ctx, cx + 9, cy + 6, 7, 7, 1);
       ctx.fillStyle = '#314038';
       ctx.fill();
     }

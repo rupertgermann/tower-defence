@@ -1,6 +1,11 @@
 export default class WaveManager {
-  constructor(scene) {
+  constructor(scene, options = {}) {
     this.scene = scene;
+    this.settings =
+      options.settings ||
+      scene.settings ||
+      scene.registry?.get?.('settings') ||
+      {};
     this.currentWave = 0;
     this.waveInProgress = false;
     this.enemiesRemaining = 0;
@@ -10,18 +15,13 @@ export default class WaveManager {
 
     // Get difficulty settings
     this.difficultyKey = scene.registry.get('selectedDifficulty') || 'EASY';
-    this.difficultySettings =
-      window.GAME_SETTINGS.DIFFICULTY[this.difficultyKey];
+    this.difficultySettings = this.settings.DIFFICULTY[this.difficultyKey];
 
     // Calculate total waves based on difficulty
     this.totalWaves =
-      window.GAME_SETTINGS.WAVES.length +
+      this.settings.WAVES.length +
       this.getExtraWavesForDifficulty(this.difficultyKey);
 
-    console.log(
-      `WaveManager initialized with difficulty: ${this.difficultyKey}`
-    );
-    console.log(`Total waves: ${this.totalWaves}`);
   }
 
   /**
@@ -30,7 +30,7 @@ export default class WaveManager {
    * @returns {number} Number of extra waves
    */
   getExtraWavesForDifficulty(difficultyKey) {
-    return window.GAME_SETTINGS.DIFFICULTY[difficultyKey].waveCountAdjustment;
+    return this.settings.DIFFICULTY[difficultyKey].waveCountAdjustment;
   }
 
   /**
@@ -39,11 +39,11 @@ export default class WaveManager {
    * @returns {Object} Wave data
    */
   getWaveData(waveNumber) {
-    const baseWaveCount = window.GAME_SETTINGS.WAVES.length;
+    const baseWaveCount = this.settings.WAVES.length;
 
     // If it's a base wave
     if (waveNumber <= baseWaveCount) {
-      const baseWaveData = { ...window.GAME_SETTINGS.WAVES[waveNumber - 1] };
+      const baseWaveData = { ...this.settings.WAVES[waveNumber - 1] };
 
       // Apply difficulty scaling to enemy count
       baseWaveData.count = Math.round(
@@ -76,7 +76,7 @@ export default class WaveManager {
     else {
       const extraWaveIndex = waveNumber - baseWaveCount - 1;
       const extraWaveData = {
-        ...window.GAME_SETTINGS.EXTRA_WAVES[extraWaveIndex],
+        ...this.settings.EXTRA_WAVES[extraWaveIndex],
       };
 
       // Apply difficulty scaling to enemy count
@@ -92,27 +92,21 @@ export default class WaveManager {
    * Start the next wave of enemies
    */
   startNextWave() {
-    console.log('startNextWave called');
-
     // Check if a wave is already in progress
     if (this.waveInProgress) {
-      console.log('Wave already in progress, returning');
       return;
     }
 
     // Check if we've reached the end of all waves
     if (this.currentWave >= this.totalWaves) {
-      console.log('Reached end of waves, returning');
       return;
     }
 
     // Increment wave counter
     this.currentWave++;
-    console.log(`Starting wave ${this.currentWave}`);
 
     // Get wave data with difficulty scaling
     this.waveData = this.getWaveData(this.currentWave);
-    console.log('Wave data:', this.waveData);
 
     // Set up wave
     this.waveInProgress = true;
@@ -185,7 +179,9 @@ export default class WaveManager {
       this.scene.enemyManager.getAll().length === 0 &&
       this.spawnIndex >= this.waveData.count
     ) {
+      if (!this.waveInProgress) return;
       this.waveInProgress = false;
+      this.scene.economyManager?.addWaveCompleted?.();
       this.scene.events.emit('waveCompleted', this.currentWave);
     } else {
       // Check again in a moment
@@ -196,7 +192,7 @@ export default class WaveManager {
   /**
    * Update method called each frame
    */
-  update(time, delta) {
+  update(time) {
     // Check for wave completion if all enemies have been spawned
     if (this.waveInProgress && this.spawnIndex >= this.waveData.count) {
       // Only check every second to avoid performance issues
@@ -260,4 +256,3 @@ export default class WaveManager {
     this.startNextWave();
   }
 }
-console.log('Debugging wave manager');
